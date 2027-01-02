@@ -21,7 +21,7 @@ Every tool returns a single JSON string (so it survives as plain MCP tool output
 | --- | --- |
 | `data` | The normalized payload — the thing the caller actually asked for. `null` on failure. |
 | `source` | The requested upstream endpoint and its registry API specification version from `/service-info` → `type.version` (not the top-level service implementation `version`). |
-| `trace` | `request_id` and start/end timestamps + duration. |
+| `trace` | `request_id`, UTC start/end timestamps, and non-negative `duration_ms` from a monotonic clock. Wall-clock adjustments can change timestamp order without affecting elapsed duration. |
 | `policy` | `allow` or `deny`, plus a machine-readable `reason.code` and a human-readable `reason.message`. |
 | `errors` | Array of objects with keys : `type`, `code`, `message`, `retryable`, (optional) `details`. Empty on success |
 | `benchmark` | Reserved for a published benchmark reference; always `null` for now (see [#11](https://github.com/ga4gh/gif-project-ai-agents/issues/11)). |

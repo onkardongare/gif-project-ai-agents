@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from datetime import datetime, timezone
+from time import monotonic_ns
 from typing import Any
 
 import httpx
@@ -195,6 +196,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _elapsed_ms(start_tick: int) -> int:
+    """Measure elapsed time independently of UTC wall-clock adjustments."""
+    return round((monotonic_ns() - start_tick) / 1_000_000)
+
+
 def _iso(dt: datetime) -> str:
     return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -251,6 +257,7 @@ def _envelope(
     request_id: str,
     start: datetime,
     end: datetime,
+    duration_ms: int,
     decision: str,
     reason_code: str,
     reason_message: str,
@@ -270,7 +277,7 @@ def _envelope(
             "timing": {
                 "start": _iso(start),
                 "end": _iso(end),
-                "duration_ms": round((end - start).total_seconds() * 1000),
+                "duration_ms": duration_ms,
             },
         },
         "policy": {
@@ -298,12 +305,14 @@ def _error_envelope(
     endpoint: str,
     request_id: str,
     start: datetime,
+    start_tick: int,
     query: dict[str, Any],
     *,
     source_version: str | None,
 ) -> str:
 
     end = _now()
+    duration_ms = _elapsed_ms(start_tick)
 
     errors = classify_error(error,endpoint)    
 
@@ -314,6 +323,7 @@ def _error_envelope(
         request_id=request_id,
         start=start,
         end=end,
+        duration_ms=duration_ms,
         decision="allow",
         reason_code=errors.code,
         reason_message=errors.message,
@@ -339,12 +349,15 @@ async def list_services(service_type: str | None = None, registry_url: str | Non
     endpoint = f"{base_url}/services"
     request_id = f"req-{uuid.uuid4().hex[:12]}"
     query = {"operation": "getServices", "registry_url": base_url, "service_type": service_type}
+    start_tick = monotonic_ns()
     start = _now()
 
     payload, error = await _fetch(endpoint)
     source_version = await _registry_spec_version(base_url)
     if error is not None:
-        return _error_envelope(error, endpoint, request_id, start, query, source_version=source_version)
+        return _error_envelope(
+            error, endpoint, request_id, start, start_tick, query, source_version=source_version
+        )
 
     services = payload if isinstance(payload, list) else []
     if service_type:
@@ -357,6 +370,7 @@ async def list_services(service_type: str | None = None, registry_url: str | Non
         request_id=request_id,
         start=start,
         end=_now(),
+        duration_ms=_elapsed_ms(start_tick),
         decision="allow",
         reason_code="POLICY_OK",
         reason_message="Request allowed.",
@@ -378,12 +392,15 @@ async def get_service(service_id: str, registry_url: str | None = None) -> str:
     endpoint = f"{base_url}/services/{service_id}"
     request_id = f"req-{uuid.uuid4().hex[:12]}"
     query = {"operation": "getServiceById", "registry_url": base_url, "service_id": service_id}
+    start_tick = monotonic_ns()
     start = _now()
 
     payload, error = await _fetch(endpoint)
     source_version = await _registry_spec_version(base_url)
     if error is not None:
-        return _error_envelope(error, endpoint, request_id, start, query, source_version=source_version)
+        return _error_envelope(
+            error, endpoint, request_id, start, start_tick, query, source_version=source_version
+        )
 
     return _dumps(_envelope(
         data=payload,
@@ -392,6 +409,7 @@ async def get_service(service_id: str, registry_url: str | None = None) -> str:
         request_id=request_id,
         start=start,
         end=_now(),
+        duration_ms=_elapsed_ms(start_tick),
         decision="allow",
         reason_code="POLICY_OK",
         reason_message="Request allowed.",
@@ -412,12 +430,15 @@ async def list_service_types(registry_url: str | None = None) -> str:
     endpoint = f"{base_url}/services/types"
     request_id = f"req-{uuid.uuid4().hex[:12]}"
     query = {"operation": "getServiceTypes", "registry_url": base_url}
+    start_tick = monotonic_ns()
     start = _now()
 
     payload, error = await _fetch(endpoint)
     source_version = await _registry_spec_version(base_url)
     if error is not None:
-        return _error_envelope(error, endpoint, request_id, start, query, source_version=source_version)
+        return _error_envelope(
+            error, endpoint, request_id, start, start_tick, query, source_version=source_version
+        )
 
     types = payload if isinstance(payload, list) else []
     return _dumps(_envelope(
@@ -427,6 +448,7 @@ async def list_service_types(registry_url: str | None = None) -> str:
         request_id=request_id,
         start=start,
         end=_now(),
+        duration_ms=_elapsed_ms(start_tick),
         decision="allow",
         reason_code="POLICY_OK",
         reason_message="Request allowed.",
@@ -447,12 +469,15 @@ async def get_registry_info(registry_url: str | None = None) -> str:
     endpoint = f"{base_url}/service-info"
     request_id = f"req-{uuid.uuid4().hex[:12]}"
     query = {"operation": "getServiceInfo", "registry_url": base_url}
+    start_tick = monotonic_ns()
     start = _now()
 
     payload, error = await _fetch(endpoint)
     source_version = _spec_version(payload) if error is None else None
     if error is not None:
-        return _error_envelope(error, endpoint, request_id, start, query, source_version=source_version)
+        return _error_envelope(
+            error, endpoint, request_id, start, start_tick, query, source_version=source_version
+        )
 
     return _dumps(_envelope(
         data=payload,
@@ -461,6 +486,7 @@ async def get_registry_info(registry_url: str | None = None) -> str:
         request_id=request_id,
         start=start,
         end=_now(),
+        duration_ms=_elapsed_ms(start_tick),
         decision="allow",
         reason_code="POLICY_OK",
         reason_message="Request allowed.",
